@@ -8,6 +8,7 @@ import requests
 
 from policheck_helpers import (
     _build_scan_debug_response,
+    _get_http_session,
     _get_policheck_token,
     _missing_settings,
     _normalize_scan_body,
@@ -49,7 +50,7 @@ def policheck_scan(req: func.HttpRequest) -> func.HttpResponse:
         correlation_id = str(uuid.uuid4())
         downstream_url = f"{settings['POLICHECK_API_BASE_URL']}{_scan_path()}"
 
-        response = requests.post(
+        response = _get_http_session().post(
             downstream_url,
             headers={
                 "Authorization": f"Bearer {access_token.token}",

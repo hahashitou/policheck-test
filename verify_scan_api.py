@@ -1,12 +1,23 @@
 import argparse
 import json
-from pathlib import Path
 from typing import Any, Dict, Tuple
 from urllib import error, request
 
 
 # Update this value if the target Function App changes.
 DEFAULT_BASE_URL = "https://func-policheck-junting-9693.azurewebsites.net"
+
+# Hardcoded scan request payload.
+SCAN_PAYLOAD: Dict[str, Any] = {
+    "CultureName": "French",
+    "Severity": 15,
+    "TermClass": 63,
+    "SearchStrings": [
+        "String 1",
+        "String Taiwan 2",
+    ],
+    "Products": [],
+}
 
 
 def _normalize_route(route: str, default_route: str) -> str:
@@ -16,24 +27,22 @@ def _normalize_route(route: str, default_route: str) -> str:
     return value
 
 
-def _read_scan_payload(payload_file: str | None) -> Dict[str, Any]:
-    if not payload_file:
-        return {
-            "CultureName": "French",
-            "Severity": 15,
-            "TermClass": 63,
-            "SearchStrings": [
-                "String 1",
-                "String Taiwan 2",
-            ],
-            "Products": [
-                "Product1-Team1",
-            ],
-        }
+def _extract_scan_result(body: str) -> str:
+    """Extract only the meaningful downstream result from the debug response body."""
+    try:
+        parsed = json.loads(body)
+    except (ValueError, TypeError):
+        return body
 
-    payload_path = Path(payload_file)
-    with payload_path.open("r", encoding="utf-8") as handle:
-        return json.load(handle)
+    if isinstance(parsed, dict):
+        downstream = parsed.get("downstream_response")
+        if isinstance(downstream, dict):
+            result = downstream.get("body_json")
+            if result is None:
+                result = downstream.get("body_raw")
+            return json.dumps(result, ensure_ascii=False, indent=2)
+
+    return json.dumps(parsed, ensure_ascii=False, indent=2)
 
 
 def _send_post_request(
@@ -75,11 +84,6 @@ def main() -> int:
         help="Route path for scan endpoint.",
     )
     parser.add_argument(
-        "--scan-payload-file",
-        default="",
-        help="Optional JSON file to use as scan request payload.",
-    )
-    parser.add_argument(
         "--timeout",
         type=int,
         default=30,
@@ -97,20 +101,22 @@ def main() -> int:
     scan_route = _normalize_route(args.scan_route, "/api/policheck/scan")
     scan_url = f"{base_url}{scan_route}"
 
-    print(f"Base URL: {base_url}")
     print(f"Scan URL: {scan_url}")
 
-    payload = _read_scan_payload(args.scan_payload_file)
     status, body, headers = _send_post_request(
         url=scan_url,
         timeout_seconds=args.timeout,
-        payload=payload,
+        payload=SCAN_PAYLOAD,
     )
     print(f"\n[scan] HTTP {status}")
-    print("[scan] Headers:")
-    print(headers)
-    print("[scan] Body:")
-    print(body)
+
+    # print("[scan] Headers:")
+    # print(headers)
+    # print("[scan] Body detail information:")
+    # print(body)
+
+    print("\n[scan] Result:")
+    print(_extract_scan_result(body))
 
     if args.strict:
         scan_ok = 200 <= status < 300

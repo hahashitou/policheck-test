@@ -1,4 +1,5 @@
 import os
+import threading
 from typing import Any
 
 import requests
@@ -29,6 +30,19 @@ def _scan_path() -> str:
     return path
 
 
+_http_session: requests.Session | None = None
+_http_session_lock = threading.Lock()
+
+
+def _get_http_session() -> requests.Session:
+    global _http_session
+    if _http_session is None:
+        with _http_session_lock:
+            if _http_session is None:
+                _http_session = requests.Session()
+    return _http_session
+
+
 def _timeout_seconds() -> int:
     raw = os.getenv("REQUEST_TIMEOUT_SECONDS", "30").strip()
     try:
@@ -38,8 +52,12 @@ def _timeout_seconds() -> int:
         return 30
 
 
-def _validate_string_list(value: Any, field_name: str) -> tuple[list[str] | None, str | None]:
-    if not isinstance(value, list) or not value:
+def _validate_string_list(
+    value: Any, field_name: str, allow_empty: bool = False
+) -> tuple[list[str] | None, str | None]:
+    if not isinstance(value, list):
+        return None, f"'{field_name}' must be an array of strings."
+    if not value and not allow_empty:
         return None, f"'{field_name}' must be a non-empty array of strings."
 
     normalized_values: list[str] = []
@@ -85,7 +103,7 @@ def _normalize_scan_body(body: Any) -> tuple[dict[str, Any] | None, str | None]:
     if error_message:
         return None, error_message
 
-    products, error_message = _validate_string_list(body.get("Products"), "Products")
+    products, error_message = _validate_string_list(body.get("Products"), "Products", allow_empty=True)
     if error_message:
         return None, error_message
 
@@ -148,7 +166,29 @@ def _policheck_scope(settings: dict) -> str:
     return f"api://{settings['POLICHECK_CLIENT_ID']}/.default"
 
 
+_credential_cache: dict[str, ClientAssertionCredential] = {}
+_credential_cache_lock = threading.Lock()
+
+
+def _get_or_create_credential(settings: dict) -> ClientAssertionCredential:
+    key = ":".join(
+        [
+            settings["TENANT_ID"],
+            settings["APP_CLIENT_ID"],
+            settings["MANAGED_IDENTITY_CLIENT_ID"],
+        ]
+    )
+    credential = _credential_cache.get(key)
+    if credential is None:
+        with _credential_cache_lock:
+            credential = _credential_cache.get(key)
+            if credential is None:
+                credential = _create_assertion_credential(settings)
+                _credential_cache[key] = credential
+    return credential
+
+
 def _get_policheck_token(settings: dict):
-    credential = _create_assertion_credential(settings)
+    credential = _get_or_create_credential(settings)
     scope = _policheck_scope(settings)
     return credential.get_token(scope), scope

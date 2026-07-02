@@ -7,8 +7,7 @@
     "APP_CLIENT_ID": "",
     "MANAGED_IDENTITY_CLIENT_ID": "<your-user-assigned-managed-identity-client-id>",
     "POLICHECK_CLIENT_ID": "",
-    "POLICHECK_API_BASE_URL": "https://{tbd}.polichecksvc.microsoft.com",
-    "POLICHECK_SUBSCRIPTION_KEY": "<your-policheck-subscription-key>",
+    "POLICHECK_API_BASE_URL": "https://msloc.polichecksvc.microsoft.com",
     "POLICHECK_SCAN_PATH": "/api/scan",
     "REQUEST_TIMEOUT_SECONDS": "30"
   }
