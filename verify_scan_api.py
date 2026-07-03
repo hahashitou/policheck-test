@@ -9,14 +9,13 @@ DEFAULT_BASE_URL = "https://func-policheck-junting-9693.azurewebsites.net"
 
 # Hardcoded scan request payload.
 SCAN_PAYLOAD: Dict[str, Any] = {
-    "CultureName": "French",
+    "CultureName": "English",
     "Severity": 15,
     "TermClass": 63,
     "SearchStrings": [
-        "String 1",
-        "String Taiwan 2",
+        "blacklist"
     ],
-    "Products": [],
+    "Products": []
 }
 
 
@@ -101,7 +100,7 @@ def main() -> int:
     scan_route = _normalize_route(args.scan_route, "/api/policheck/scan")
     scan_url = f"{base_url}{scan_route}"
 
-    print(f"Scan URL: {scan_url}")
+    #print(f"Scan URL: {scan_url}")
 
     status, body, headers = _send_post_request(
         url=scan_url,
