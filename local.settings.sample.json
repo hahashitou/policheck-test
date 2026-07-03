@@ -9,6 +9,7 @@
     "POLICHECK_CLIENT_ID": "",
     "POLICHECK_API_BASE_URL": "https://msloc.polichecksvc.microsoft.com",
     "POLICHECK_SCAN_PATH": "/api/scan",
+    "POLICHECK_EXCLUDE_PATH": "/api/exclude",
     "REQUEST_TIMEOUT_SECONDS": "30"
   }
 }

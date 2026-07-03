@@ -30,6 +30,13 @@ def _scan_path() -> str:
     return path
 
 
+def _exclude_path() -> str:
+    path = os.getenv("POLICHECK_EXCLUDE_PATH", "/api/exclude").strip()
+    if not path.startswith("/"):
+        return f"/{path}"
+    return path
+
+
 _http_session: requests.Session | None = None
 _http_session_lock = threading.Lock()
 
@@ -117,10 +124,122 @@ def _normalize_scan_body(body: Any) -> tuple[dict[str, Any] | None, str | None]:
     return normalized_body, None
 
 
-def _build_scan_debug_response(
+def _validate_optional_string(
+    value: Any,
+    field_name: str,
+    allow_null: bool = False,
+) -> tuple[str | None, str | None]:
+    if value is None:
+        if allow_null:
+            return None, None
+        return None, f"'{field_name}' must be a string."
+    if not isinstance(value, str):
+        if allow_null:
+            return None, f"'{field_name}' must be a string or null."
+        return None, f"'{field_name}' must be a string."
+    return value, None
+
+
+def _normalize_exclude_item(item: Any, index: int) -> tuple[dict[str, Any] | None, str | None]:
+    if not isinstance(item, dict):
+        return None, f"Request item at index {index} must be a JSON object."
+
+    required_fields = [
+        "CultureName",
+        "Term",
+        "Context",
+        "MatchSubstring",
+        "Product",
+        "ExclusionType",
+    ]
+    missing_fields = [field for field in required_fields if field not in item]
+    if missing_fields:
+        return (
+            None,
+            f"Request item at index {index} is missing required fields: {', '.join(missing_fields)}",
+        )
+
+    culture_name = item.get("CultureName")
+    if not isinstance(culture_name, str) or not culture_name.strip():
+        return None, f"'CultureName' in item {index} must be a non-empty string."
+
+    term = item.get("Term")
+    if not isinstance(term, str) or not term.strip():
+        return None, f"'Term' in item {index} must be a non-empty string."
+
+    context = item.get("Context")
+    if not isinstance(context, str) or not context.strip():
+        return None, f"'Context' in item {index} must be a non-empty string."
+
+    match_substring = item.get("MatchSubstring")
+    if not isinstance(match_substring, bool):
+        return None, f"'MatchSubstring' in item {index} must be a boolean."
+
+    product = item.get("Product")
+    if not isinstance(product, str) or not product.strip():
+        return None, f"'Product' in item {index} must be a non-empty string."
+
+    investigator, investigator_error = _validate_optional_string(
+        item.get("Investigator", ""),
+        "Investigator",
+    )
+    if investigator_error:
+        return None, f"{investigator_error} (item {index})"
+
+    comment, comment_error = _validate_optional_string(
+        item.get("Comment"),
+        "Comment",
+        allow_null=True,
+    )
+    if comment_error:
+        return None, f"{comment_error} (item {index})"
+
+    category, category_error = _validate_optional_string(
+        item.get("Category"),
+        "Category",
+        allow_null=True,
+    )
+    if category_error:
+        return None, f"{category_error} (item {index})"
+
+    exclusion_type = item.get("ExclusionType")
+    if not isinstance(exclusion_type, int) or isinstance(exclusion_type, bool):
+        return None, f"'ExclusionType' in item {index} must be an integer."
+
+    normalized_item = {
+        "CultureName": culture_name,
+        "Term": term,
+        "Context": context,
+        "MatchSubstring": match_substring,
+        "Product": product,
+        "Investigator": investigator,
+        "Comment": comment,
+        "Category": category,
+        "ExclusionType": exclusion_type,
+    }
+    return normalized_item, None
+
+
+def _normalize_exclude_body(body: Any) -> tuple[list[dict[str, Any]] | None, str | None]:
+    if not isinstance(body, list):
+        return None, "Request body must be a JSON array."
+    if not body:
+        return None, "Request body must be a non-empty JSON array."
+
+    normalized_body: list[dict[str, Any]] = []
+    for index, item in enumerate(body):
+        normalized_item, error_message = _normalize_exclude_item(item, index)
+        if error_message:
+            return None, error_message
+        normalized_body.append(normalized_item)
+
+    return normalized_body, None
+
+
+def _build_debug_response(
     downstream_url: str,
     correlation_id: str,
-    request_payload: dict[str, Any],
+    request_payload: Any,
     response: requests.Response,
 ) -> dict[str, Any]:
     parsed_response_json = None
@@ -146,6 +265,34 @@ def _build_scan_debug_response(
             "body_json": parsed_response_json,
         },
     }
+
+
+def _build_scan_debug_response(
+    downstream_url: str,
+    correlation_id: str,
+    request_payload: dict[str, Any],
+    response: requests.Response,
+) -> dict[str, Any]:
+    return _build_debug_response(
+        downstream_url=downstream_url,
+        correlation_id=correlation_id,
+        request_payload=request_payload,
+        response=response,
+    )
+
+
+def _build_exclude_debug_response(
+    downstream_url: str,
+    correlation_id: str,
+    request_payload: list[dict[str, Any]],
+    response: requests.Response,
+) -> dict[str, Any]:
+    return _build_debug_response(
+        downstream_url=downstream_url,
+        correlation_id=correlation_id,
+        request_payload=request_payload,
+        response=response,
+    )
 
 
 def _create_assertion_credential(settings: dict) -> ClientAssertionCredential:
